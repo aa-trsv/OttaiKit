@@ -124,11 +124,61 @@ public enum OttaiCloudService {
 
     /// True when the value looks like an Ottai cloud id (12 hex characters).
     public static func isValidCloudId(_ value: String) -> Bool {
-        !OttaiConstants.canonicalSensorId(value).isEmpty
+        OttaiConstants.looksLikeMac(value)
     }
 
     public static func canonicalCloudId(_ value: String) -> String {
         OttaiConstants.canonicalSensorId(value)
+    }
+
+    /// Accept the printed ID or the serial field of a GS1 box label.
+    public static func sensorIdFromBox(_ value: String) -> String? {
+        let label = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isValidCloudId(label) { return canonicalCloudId(label) }
+        // GS1 AI 01 is the product GTIN. AI 21 identifies the individual sensor.
+        let pattern = #"(?:^|\x1D|(?:^|\]d2|\]Q3)01[0-9]{14})21([A-Fa-f0-9]{12})(?=$|\x1D)|\(21\)([A-Fa-f0-9]{12})(?=$|\(|\x1D)"#
+        guard let range = label.range(of: pattern, options: .regularExpression) else { return nil }
+        return String(label[range].suffix(12)).uppercased()
+    }
+
+    public struct PreviousBinding {
+        public let previousId: String
+        public let newId: String
+        fileprivate let context: OttaiAccountContext
+
+        public func release() -> Result<Void, Error> {
+            let result = OttaiCloudClient.perform {
+                OttaiCloudClient.releasePreviousGlobalBinding(oldMac: previousId, newMac: newId, requestedContext: context)
+            }
+            switch result.value {
+            case .released, .alreadyUnbound: return .success(())
+            default: return .failure(OttaiServiceError(text: result.errorText.isEmpty
+                ? "Could not confirm the previous sensor was unlinked. Check the account again." : result.errorText))
+            }
+        }
+    }
+
+    public enum NewSensorCheck {
+        case ready
+        case previousBinding(PreviousBinding)
+        case failed(String)
+    }
+
+    public static func checkNewGlobalSensor(_ id: String) -> NewSensorCheck {
+        let context = OttaiRegistry.accountContext()
+        guard context.apiBase == OttaiConstants.apiBaseGlobal, isSignedIn, isValidCloudId(id) else {
+            return .failed("Select Global, sign in and enter the sensor ID from its box.")
+        }
+        let result = OttaiCloudClient.perform {
+            OttaiCloudClient.checkActivationBootstrap(mac: id, requestedContext: context)
+        }
+        if result.value { return .ready }
+        if result.failure?.code.caseInsensitiveCompare(OttaiCloudClient.bizAlreadyBinding) == .orderedSame,
+           case let .bound(previous) = OttaiCloudClient.currentGlobalBinding(requestedContext: context),
+           previous != canonicalCloudId(id) {
+            return .previousBinding(PreviousBinding(previousId: previous, newId: canonicalCloudId(id), context: context))
+        }
+        return .failed(result.errorText.isEmpty ? "Could not verify this new sensor." : result.errorText)
     }
 
     // MARK: - materials (Bluetooth keys)

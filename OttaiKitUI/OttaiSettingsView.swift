@@ -122,7 +122,7 @@ final class OttaiSettingsViewModel: ObservableObject {
 
     /// Activation makes sense only for a sensor that is not running and not ended.
     var canActivate: Bool {
-        (0 ... 2).contains(commandStatus) || readyForServerActivation || (commandStatus == -1 && !hasMaterials)
+        (0 ... 2).contains(commandStatus) || (commandStatus == -1 && (readyForServerActivation || !hasMaterials))
     }
 
     func startSensor() {
@@ -313,7 +313,7 @@ struct OttaiSettingsView: View {
                             comment: "Ottai settings: lifetime read-back confirmation"
                         )
                         : LocalizedString(
-                            "Request a total lifetime of 30 days from this sensor's original activation. This does not add 30 more days. The app will read the parameter back and check that the sensor remains active. No activation or clock reset is sent.",
+                            "Request a total lifetime of 30 days from this sensor's original activation. This does not add 30 more days. The app will read the parameter back and check that the sensor remains active. Continued readings beyond its original expiry are unverified. No activation or clock reset is sent.",
                             comment: "Ottai settings: lifetime request confirmation"
                         ),
                     isPresented: $showLifetimeConfirmation,

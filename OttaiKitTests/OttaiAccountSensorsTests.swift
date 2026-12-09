@@ -7,6 +7,16 @@ final class OttaiAccountSensorsTests: XCTestCase {
     private func response(_ data: Any) -> OttaiAccountSensors.Response { .init(body: ["code": 200, "data": data], failure: nil) }
     private func history(_ rows: [[String: Any]], key: String = "items") -> OttaiAccountSensors.Response { response([key: rows]) }
 
+    func testBoxLabelSelectsTheSerialAndRejectsUnrelatedIdentifiers() {
+        for label in ["6c:a0:42:30:e2:60", mac, "(01)12345678901234(21)" + mac,
+                      "]d2011234567890123421" + mac, "10batch\u{1D}21" + mac] {
+            XCTAssertEqual(OttaiCloudService.sensorIdFromBox(label), mac)
+        }
+        for label in ["(01)12345678901234", "invalid", "AAAAAAAA-BBBB-CCCC-DDDD-" + mac] {
+            XCTAssertNil(OttaiCloudService.sensorIdFromBox(label))
+        }
+    }
+
     func testCurrentSensorNeedsNoKeyAndOverridesOldHistory() throws {
         let current = response(["cgmDeviceRespVO": ["mac": "6c:a0:42:30:e2:60"], "bindTime": "1790000000000"] as [String: Any])
         let result = try OttaiAccountSensors.snapshot(current: current, history: history([

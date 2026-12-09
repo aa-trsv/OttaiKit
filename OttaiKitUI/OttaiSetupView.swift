@@ -27,7 +27,14 @@ final class OttaiSetupViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     // sensor
-    @Published var cloudId = ""
+    @Published var cloudId = "" {
+        didSet {
+            if let previous = OttaiCloudService.sensorIdFromBox(oldValue), previous != sensorId {
+                selectedPeripheral = nil
+            }
+            refreshMaterialsState()
+        }
+    }
     @Published var materialsState: MaterialsState = .unknown
     @Published var accountSensors: [OttaiAccountSensorInfo] = []
     @Published var showingSensorPicker = false
@@ -36,6 +43,8 @@ final class OttaiSetupViewModel: ObservableObject {
     @Published var isScanning = false
     @Published var discoveredDevices: [DiscoveredOttaiSensor] = []
     @Published var selectedPeripheral: DiscoveredOttaiSensor?
+
+    @Published var previousBinding: OttaiCloudService.PreviousBinding?
 
     private var smsRequestId: String?
     private let cloudQueue = DispatchQueue(label: "ru.artpancreas.OttaiKitUI.cloud", qos: .userInitiated)
@@ -72,8 +81,7 @@ final class OttaiSetupViewModel: ObservableObject {
 
     /// Hands the chosen sensor to the manager and starts the Bluetooth connection.
     func finishSetup() {
-        let canonical = OttaiCloudService.canonicalCloudId(cloudId)
-        guard !canonical.isEmpty else { return }
+        guard canUseSensor, let canonical = sensorId else { return }
         if let peripheral = selectedPeripheral {
             cgmManager.startSensorConnection(
                 sensorId: canonical,
@@ -85,7 +93,8 @@ final class OttaiSetupViewModel: ObservableObject {
         }
     }
 
-    var cloudIdValid: Bool { OttaiCloudService.isValidCloudId(cloudId) }
+    var sensorId: String? { OttaiCloudService.sensorIdFromBox(cloudId) }
+    var cloudIdValid: Bool { sensorId != nil }
 
     var canUseSensor: Bool {
         cloudIdValid && (materialsState == .saved || materialsState == .readyForServerActivation)
@@ -176,12 +185,10 @@ final class OttaiSetupViewModel: ObservableObject {
     func selectAccountSensor(_ sensor: OttaiAccountSensorInfo) {
         cloudId = sensor.mac
         showingSensorPicker = false
-        refreshMaterialsState()
     }
 
     func refreshMaterialsState() {
-        let id = cloudId
-        guard OttaiCloudService.isValidCloudId(id) else { materialsState = .unknown
+        guard let id = sensorId else { materialsState = .unknown
             return }
         if OttaiCloudService.hasMaterials(cloudId: id) {
             materialsState = .saved
@@ -192,9 +199,40 @@ final class OttaiSetupViewModel: ObservableObject {
         }
     }
 
+    func checkNewSensor() {
+        guard let id = sensorId, region == .global, isSignedIn, busyMessage == nil else { return }
+        busy("Checking the new sensor…")
+        cloudQueue.async {
+            let result = OttaiCloudService.checkNewGlobalSensor(id)
+            DispatchQueue.main.async {
+                self.idle()
+                guard self.sensorId == id, self.region == .global else { return }
+                switch result {
+                case .ready: self.refreshMaterialsState()
+                case let .previousBinding(binding): self.previousBinding = binding
+                case let .failed(reason): self.materialsState = .failed(reason)
+                }
+            }
+        }
+    }
+
+    func releasePreviousSensor(_ binding: OttaiCloudService.PreviousBinding) {
+        guard sensorId == binding.newId, region == .global, isSignedIn, busyMessage == nil else { return }
+        busy("Checking the previous binding…")
+        cloudQueue.async {
+            let result = binding.release()
+            DispatchQueue.main.async {
+                self.idle()
+                switch result {
+                case .success: self.refreshMaterialsState()
+                case let .failure(error): self.errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
     func fetchMaterials() {
-        let id = cloudId
-        guard OttaiCloudService.isValidCloudId(id) else {
+        guard let id = sensorId else {
             errorMessage = NSLocalizedString("Enter the sensor's Cloud ID (MAC) first.", comment: "Ottai setup: missing cloud id")
             return
         }
@@ -228,6 +266,7 @@ struct OttaiSetupView: View {
     @ObservedObject var viewModel: OttaiSetupViewModel
     var didFinish: () -> Void
     var didCancel: () -> Void
+    @State private var confirmNewSensor = false
 
     var body: some View {
         Form {
@@ -273,10 +312,12 @@ struct OttaiSetupView: View {
             }
 
             Section(header: Text(LocalizedString("Sensor", comment: "Ottai setup: sensor section"))) {
-                TextField(LocalizedString("Cloud ID (MAC, 12 hex)", comment: "Ottai setup: cloud id"), text: $viewModel.cloudId)
+                TextField(LocalizedString("Sensor ID or QR text from the box", comment: "Ottai setup: cloud id"), text: $viewModel.cloudId)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
-                    .onChange(of: viewModel.cloudId) { _ in viewModel.refreshMaterialsState() }
+                if let id = viewModel.sensorId, id != viewModel.cloudId {
+                    Text(id).font(.caption)
+                }
                 Button(LocalizedString("Choose Sensor from Account", comment: "Ottai setup: choose from account")) {
                     viewModel.loadAccountSensors()
                 }
@@ -343,7 +384,22 @@ struct OttaiSetupView: View {
                 header: Text(LocalizedString("Bluetooth Keys", comment: "Ottai setup: materials section")),
                 footer: Text(materialsFooter)
             ) {
-                Button(LocalizedString("Fetch Sensor from Cloud", comment: "Ottai setup: fetch materials")) {
+                if viewModel.region == .global && viewModel.isSignedIn && !viewModel.canUseSensor {
+                    Button(LocalizedString("Check New Global Sensor", comment: "Ottai setup: verify new sensor")) {
+                        confirmNewSensor = true
+                    }
+                    .disabled(!viewModel.cloudIdValid)
+                    .confirmationDialog("Check this unused sensor with Ottai Global?", isPresented: $confirmNewSensor,
+                                        titleVisibility: .visible) {
+                        Button("Check sensor") { viewModel.checkNewSensor() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Sensor ID: \(viewModel.sensorId ?? ""). Bluetooth connection and activation follow separately.")
+                    }
+                }
+                Button(viewModel.region == .global
+                    ? LocalizedString("Restore Already Activated Sensor", comment: "Ottai setup: restore existing sensor")
+                    : LocalizedString("Fetch Sensor from Cloud", comment: "Ottai setup: fetch materials")) {
                     viewModel.fetchMaterials()
                 }
                 .disabled(!viewModel.cloudIdValid || !viewModel.isSignedIn || viewModel.materialsState == .fetching)
@@ -373,6 +429,16 @@ struct OttaiSetupView: View {
                     didCancel()
                 }
             }
+        }
+        .disabled(viewModel.busyMessage != nil || viewModel.materialsState == .fetching)
+        .alert("Previous sensor is still linked", isPresented: Binding(
+            get: { viewModel.previousBinding != nil },
+            set: { if !$0 { viewModel.previousBinding = nil } }
+        ), presenting: viewModel.previousBinding) { binding in
+            Button("Unlink previous sensor", role: .destructive) { viewModel.releasePreviousSensor(binding) }
+            Button("Cancel", role: .cancel) {}
+        } message: { binding in
+            Text("Unlink \(binding.previousId) only if you have finished using it. This can permanently end its cloud binding. Then check the new sensor \(binding.newId) again.")
         }
         .navigationTitle(LocalizedString("Ottai / Syai CGM", comment: "Ottai setup title"))
         .sheet(isPresented: $viewModel.showingSensorPicker) {
