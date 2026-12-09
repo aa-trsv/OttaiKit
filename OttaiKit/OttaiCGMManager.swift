@@ -453,12 +453,15 @@ public final class OttaiCGMManager: CGMManager {
 // MARK: - OttaiTransmitterDelegate
 
 extension OttaiCGMManager: OttaiTransmitterDelegate {
-    func ottaiTransmitter(_: OttaiTransmitter, didReceiveGlucose readings: [OttaiGlucoseReading], sensorAge _: TimeInterval?) {
+    func ottaiTransmitter(
+        _ source: OttaiTransmitter,
+        didReceiveGlucose readings: [OttaiGlucoseReading],
+        sensorAge _: TimeInterval?
+    ) {
         guard !readings.isEmpty else { return }
         let samples: [NewGlucoseSample] = stateQueue.sync {
-            if let transmitter = transmitter {
-                sensorEnded = transmitter.sensorCommandStatus >= 4
-            }
+            guard source === transmitter else { return [] }
+            sensorEnded = source.sensorCommandStatus >= 4
             var result: [NewGlucoseSample] = []
             // oldest first so the trend history grows in order
             for reading in readings.sorted(by: { $0.timeStamp < $1.timeStamp }) {
@@ -484,6 +487,7 @@ extension OttaiCGMManager: OttaiTransmitterDelegate {
             }
             return result
         }
+        guard !samples.isEmpty else { return }
         delegateQueue.async {
             self.cgmManagerDelegate?.cgmManager(self, hasNew: .newData(samples))
             self.cgmManagerDelegate?.cgmManager(self, didUpdate: self.cgmManagerStatus)
