@@ -28,6 +28,7 @@ final class OttaiSettingsViewModel: ObservableObject {
     // 30-day lifetime request
     @Published var lifetimeStatus: String?
     @Published var hasLifetimeIntent = false
+    @Published var lifetimeAtMaximum = false
 
     // NFC wake (China / Syai sensors)
     @Published var nfcWakeMessage: String?
@@ -109,6 +110,7 @@ final class OttaiSettingsViewModel: ObservableObject {
         accountLogin = OttaiCloudService.accountLogin
         lifetimeStatus = cgmManager.lifetimeStatus
         hasLifetimeIntent = cgmManager.hasLifetimeIntent
+        lifetimeAtMaximum = cgmManager.lifetimeAtMaximum
     }
 
     var commandStatusText: String {
@@ -298,6 +300,10 @@ struct OttaiSettingsView: View {
                     }
                     Button(LocalizedString("Cancel", comment: "Ottai settings: cancel"), role: .cancel) {}
                 }
+                // The sensor already reported the longest lifetime the app can ask for, so the
+                // request would only write the same value back. A saved request still needs its
+                // read-back, so the button stays while an intent is pending.
+                if !viewModel.lifetimeAtMaximum || viewModel.hasLifetimeIntent {
                 Button(
                     viewModel.hasLifetimeIntent
                         ? LocalizedString("Read Lifetime Request Result", comment: "Ottai settings: read lifetime result")
@@ -327,6 +333,7 @@ struct OttaiSettingsView: View {
                         viewModel.requestLifetimeExtension()
                     }
                     Button(LocalizedString("Cancel", comment: "Ottai settings: cancel"), role: .cancel) {}
+                }
                 }
                 if let status = viewModel.lifetimeStatus {
                     Text(status)
