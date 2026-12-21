@@ -98,11 +98,7 @@ enum OttaiAccountSensors {
         if let history {
             // Any failed history lookup is an error, even if it included data; never hide an expired session.
             let body = try checked(history)
-            guard let data = try payload(body),
-                  let rows = (data["items"] ?? data["list"] ?? data["records"]) as? [[String: Any]]
-            else {
-                throw OttaiAccountSensorsError(message: "The sensor history response has an unsupported format.")
-            }
+            let rows = historyRows(body)
             var seen = Set(sensors.map(\.mac))
             for row in rows {
                 if let sensor = parseSensor(row, bound: false), seen.insert(sensor.mac).inserted { sensors.append(sensor) }
@@ -127,12 +123,28 @@ enum OttaiAccountSensors {
     }
 
     private static func payload(_ body: [String: Any]) throws -> [String: Any]? {
-        guard let value = body["data"] ?? body["result"]
-        else { throw OttaiAccountSensorsError(message: "Cloud response is missing its data field.") }
+        // An absent, null or non-object payload means "nothing bound", not a protocol error.
+        guard let value = body["data"] ?? body["result"] else { return nil }
         if value is NSNull { return nil }
-        guard let object = value as? [String: Any]
-        else { throw OttaiAccountSensorsError(message: "Cloud response has an unsupported data format.") }
-        return object
+        return value as? [String: Any]
+    }
+
+    /// Tolerant extraction of history rows: an empty account history is not a format error.
+    private static func historyRows(_ body: [String: Any]) -> [[String: Any]] {
+        let raw = body["data"] ?? body["result"]
+        if let rows = raw as? [[String: Any]] { return rows }
+        guard let data = raw as? [String: Any] else { return [] }
+        let keys = ["items", "list", "records", "rows", "content", "data"]
+        for key in keys {
+            if let rows = data[key] as? [[String: Any]] { return rows }
+        }
+        for key in keys {
+            guard let nested = data[key] as? [String: Any] else { continue }
+            for inner in keys {
+                if let rows = nested[inner] as? [[String: Any]] { return rows }
+            }
+        }
+        return []
     }
 
     private static func parseSensor(_ object: [String: Any], bound: Bool) -> OttaiAccountSensor? {
