@@ -266,6 +266,16 @@ public final class OttaiCGMManager: CGMManager {
         OttaiRegistry.loadApiBase()
     }
 
+    /// True when the sensor's own duration parameter was read back from the sensor and already
+    /// equals the longest lifetime the app would ever ask for. Asking again would write the same
+    /// value, so the settings screen hides the request.
+    public var lifetimeAtMaximum: Bool {
+        guard let sensorId = sensorId else { return false }
+        guard OttaiRegistry.lifetimeEvidence(sensorId) == .sensorReadback else { return false }
+        let maximumMs = OttaiConstants.extendedLifetimeDays * 24 * 3600 * 1000
+        return OttaiRegistry.loadAcceptedMaxActive(sensorId) >= maximumMs
+    }
+
     /// True when a lifetime request was already sent for the current sensor.
     public var hasLifetimeIntent: Bool {
         guard let sensorId = sensorId else { return false }
