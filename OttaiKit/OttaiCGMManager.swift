@@ -38,8 +38,11 @@ public final class OttaiCGMManager: CGMManager {
 
     public var managedDataInterval: TimeInterval? { nil }
 
-    /// iAPS uploads glucose itself (Nightscout); Loop's remote-data upload stays off.
-    public let shouldSyncToRemoteService = false
+    /// iAPS gates its own Nightscout glucose upload on this flag: DeviceDataManager passes it to
+    /// AppCoordinator, and NightscoutManager drops every reading while it is false. The only
+    /// control the user needs is the Upload switch on the Nightscout screen, so this stays on,
+    /// the same way the Libre driver defaults its own mmSyncToNs to true.
+    public let shouldSyncToRemoteService = true
 
     public static var healthKitStorageDelay: TimeInterval { 0 }
 
