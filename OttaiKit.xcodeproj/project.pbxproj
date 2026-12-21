@@ -32,6 +32,7 @@
 		677D4D3B5AE014F1ED41EF7B /* OttaiKitUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 80AE48C9DE9E8A1DE9960F3F /* OttaiKitUI.framework */; };
 		6EC7041E05A8CEDED57AB4DE /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7F8DC6BECB524CC6D87E7491 /* Foundation.framework */; };
 		712E59BED49AE26912799254 /* OttaiKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 7D7DC558FC3678F1D75A49C2 /* OttaiKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		CF094A3B093BEFF04D923E81 /* OttaiBoxScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E516B817E10B38485C1CC02 /* OttaiBoxScanner.swift */; };
 		718F67F11234ADDC21C6D1C2 /* OttaiSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0330854EFFE66100B1F47C67 /* OttaiSetupView.swift */; };
 		7A2510DE08253A40DFDB9A1E /* OttaiRegionalTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 715433BE54D9FC05DE14D429 /* OttaiRegionalTransportTests.swift */; };
 		7A64D9299C3CA533C48498A6 /* OttaiGlobalLoginTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1701444C7DD54DF4491E7E16 /* OttaiGlobalLoginTests.swift */; };
@@ -114,6 +115,7 @@
 /* Begin PBXFileReference section */
 		0010871D244A0AEF79BFA596 /* OttaiParser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = OttaiParser.swift; path = Core/OttaiParser.swift; sourceTree = "<group>"; };
 		030FF4423FE7D0C9D6DC10DE /* OttaiBleAuth.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = OttaiBleAuth.swift; path = Core/OttaiBleAuth.swift; sourceTree = "<group>"; };
+		9E516B817E10B38485C1CC02 /* OttaiBoxScanner.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OttaiBoxScanner.swift; sourceTree = "<group>"; };
 		0330854EFFE66100B1F47C67 /* OttaiSetupView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OttaiSetupView.swift; sourceTree = "<group>"; };
 		0725C294BF9EF3B0A9BD6EC9 /* OttaiGlucoseReading.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OttaiGlucoseReading.swift; sourceTree = "<group>"; };
 		0A502ACA0C15BB4A8C14BFB1 /* OttaiCGMManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OttaiCGMManager.swift; sourceTree = "<group>"; };
@@ -297,6 +299,7 @@
 			children = (
 				49659A075A228AE4C2C5090C /* OttaiCGMManager+UI.swift */,
 				8F95DEF159A63EDD6E31320B /* OttaiSettingsView.swift */,
+				9E516B817E10B38485C1CC02 /* OttaiBoxScanner.swift */,
 				0330854EFFE66100B1F47C67 /* OttaiSetupView.swift */,
 				8C02C64028665D081202BAB8 /* OttaiUICoordinator.swift */,
 				C8D0B65F1CB7D6E900452A1D /* LocalizedString.swift */,
@@ -545,6 +548,7 @@
 			files = (
 				22B63757E1ECAB6996B20511 /* OttaiCGMManager+UI.swift in Sources */,
 				168927B45C41A0D905714175 /* OttaiSettingsView.swift in Sources */,
+				CF094A3B093BEFF04D923E81 /* OttaiBoxScanner.swift in Sources */,
 				718F67F11234ADDC21C6D1C2 /* OttaiSetupView.swift in Sources */,
 				82AE5D0B4FC90E44DB108263 /* OttaiUICoordinator.swift in Sources */,
 				B8B6EEA6A184D7775F1F47BB /* LocalizedString.swift in Sources */,

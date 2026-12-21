@@ -141,6 +141,21 @@ public enum OttaiCloudService {
         return String(label[range].suffix(12)).uppercased()
     }
 
+    /// A box may also show product codes, or the same serial in several formats.
+    public enum BoxScan: Equatable {
+        case searching
+        case unrecognized
+        case multiple
+        case sensor(String)
+
+        public init(labels: [String]) {
+            let ids = Set(labels.compactMap(OttaiCloudService.sensorIdFromBox))
+            if ids.count > 1 { self = .multiple }
+            else if let id = ids.first { self = .sensor(id) }
+            else { self = labels.isEmpty ? .searching : .unrecognized }
+        }
+    }
+
     public struct PreviousBinding {
         public let previousId: String
         public let newId: String

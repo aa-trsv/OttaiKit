@@ -17,6 +17,18 @@ final class OttaiAccountSensorsTests: XCTestCase {
         }
     }
 
+    func testBoxScanExaminesEveryCodeAndRequiresOneDistinctID() {
+        typealias Scan = OttaiCloudService.BoxScan
+        let product = "1234567890123"
+        let label = "(01)12345678901234(21)" + mac
+        XCTAssertEqual(Scan(labels: []), .searching)
+        XCTAssertEqual(Scan(labels: [product, "https://example.invalid"]), .unrecognized)
+        XCTAssertEqual(Scan(labels: [product, label]), .sensor(mac))
+        XCTAssertEqual(Scan(labels: [label, mac, "6c:a0:42:30:e2:60", product]), .sensor(mac))
+        XCTAssertEqual(Scan(labels: [label, "112233445566"]), .multiple)
+        XCTAssertEqual(Scan(labels: ["112233445566", label]), .multiple)
+    }
+
     func testCurrentSensorNeedsNoKeyAndOverridesOldHistory() throws {
         let current = response(["cgmDeviceRespVO": ["mac": "6c:a0:42:30:e2:60"], "bindTime": "1790000000000"] as [String: Any])
         let result = try OttaiAccountSensors.snapshot(current: current, history: history([

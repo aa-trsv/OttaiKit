@@ -267,6 +267,7 @@ struct OttaiSetupView: View {
     var didFinish: () -> Void
     var didCancel: () -> Void
     @State private var confirmNewSensor = false
+    @State private var showingBoxScanner = false
 
     var body: some View {
         Form {
@@ -317,6 +318,16 @@ struct OttaiSetupView: View {
                     .autocorrectionDisabled()
                 if let id = viewModel.sensorId, id != viewModel.cloudId {
                     Text(id).font(.caption)
+                }
+                Button {
+                    showingBoxScanner = true
+                } label: {
+                    Label(LocalizedString("Scan Sensor Box", comment: "Ottai setup: scan label"), systemImage: "barcode.viewfinder")
+                }
+                .sheet(isPresented: $showingBoxScanner) {
+                    OttaiBoxScanner { id in
+                        viewModel.cloudId = id
+                    }
                 }
                 Button(LocalizedString("Choose Sensor from Account", comment: "Ottai setup: choose from account")) {
                     viewModel.loadAccountSensors()
