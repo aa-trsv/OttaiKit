@@ -98,15 +98,13 @@ enum OttaiAccountSensors {
         if let history {
             // Any failed history lookup is an error, even if it included data; never hide an expired session.
             let body = try checked(history)
-            guard let data = try payload(body),
-                  let rows = (data["items"] ?? data["list"] ?? data["records"]) as? [[String: Any]]
-            else {
-                throw OttaiAccountSensorsError(message: "The sensor history response has an unsupported format.")
+            let rows = try historyRows(body)
+            let parsed = rows.compactMap { parseSensor($0, bound: false) }
+            guard rows.isEmpty || !parsed.isEmpty else {
+                throw OttaiAccountSensorsError(message: "The sensor history contains no supported records.")
             }
             var seen = Set(sensors.map(\.mac))
-            for row in rows {
-                if let sensor = parseSensor(row, bound: false), seen.insert(sensor.mac).inserted { sensors.append(sensor) }
-            }
+            sensors.append(contentsOf: parsed.filter { seen.insert($0.mac).inserted })
             note +=
                 " The current account binding and up to 80 history records are shown. Account linkage is not proof that a sensor is running."
         } else {
@@ -124,6 +122,28 @@ enum OttaiAccountSensors {
             throw OttaiAccountSensorsError(message: "Cloud request failed (code \(code)).")
         }
         return body
+    }
+
+    // Only the history endpoint may omit data on success. Binding checks authorize writes
+    // and must distinguish an explicit null from a missing or malformed response.
+    private static func historyRows(_ body: [String: Any]) throws -> [[String: Any]] {
+        let malformed = OttaiAccountSensorsError(message: "The sensor history response has an unsupported format.")
+        guard var value = body["data"] ?? body["result"] else {
+            guard !string(body["code"]).isEmpty else { throw malformed } // checked() validated the code
+            return []
+        }
+        let keys = ["items", "list", "records", "rows", "content", "data"]
+        // Accept a direct array or up to two known pagination wrappers.
+        for depth in 0 ... 2 {
+            if value is NSNull { return [] }
+            if let rows = value as? [[String: Any]] { return rows }
+            guard depth < 2, let page = value as? [String: Any] else { throw malformed }
+            if page.isEmpty, depth == 0 { return [] }
+            let fields = keys.compactMap { page[$0] }
+            guard fields.count == 1, let field = fields.first else { throw malformed }
+            value = field
+        }
+        throw malformed
     }
 
     private static func payload(_ body: [String: Any]) throws -> [String: Any]? {

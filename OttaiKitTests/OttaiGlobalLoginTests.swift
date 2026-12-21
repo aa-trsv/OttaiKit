@@ -210,6 +210,19 @@ final class OttaiGlobalLoginTests: XCTestCase {
         }
     }
 
+    func testEmptyAndPaginatedHistoryAllowSignIn() throws {
+        let rows = [["mac": "112233445566"]]
+        let bodies: [[String: Any]] = [
+            ["code": "OK"], ["data": NSNull()], ["data": [String: Any]()], ["data": rows],
+            ["data": ["items": NSNull()]], ["result": ["content": ["rows": rows]]]
+        ]
+        for body in bodies {
+            var replies = goodReplies
+            replies[3] = .init(body: body, failure: nil)
+            XCTAssertTrue(try authenticate(replies).get().ok)
+        }
+    }
+
     func testValidEmptyAccountStillAuthenticates() throws {
         var replies = goodReplies
         replies[2] = .init(body: ["code": "OK", "data": NSNull()], failure: nil)
@@ -679,6 +692,23 @@ extension OttaiGlobalLoginTests {
             XCTAssertTrue(requests.allSatisfy { $0.headers["appName"] == "ottai" })
             XCTAssertEqual(OttaiRegistry.loadMaterials(sensorId: preparationMAC).keyAHex, "")
             XCTAssertFalse(OttaiRegistry.isV3CredentialBootstrapPending(preparationMAC))
+        }
+    }
+
+    func testLostUnlinkReplyRequiresExplicitUnboundReadback() {
+        withPreparationAccount { context in
+            var methods = [String]()
+            let old = "112233445566"
+            let outcome = OttaiCloudClient.releasePreviousGlobalBinding(
+                oldMac: old, newMac: preparationMAC, requestedContext: context, send: { request in
+                    methods.append(request.method)
+                    if methods.count == 1 { return .init(body: ["data": ["mac": old]], failure: nil) }
+                    if request.method == "PUT" { return .init(body: nil, failure: .init(text: "Lost reply", httpStatus: 500)) }
+                    return .init(body: ["code": "OK"], failure: nil)
+                }
+            )
+            XCTAssertEqual(methods, ["GET", "PUT", "GET"])
+            XCTAssertEqual(outcome, .unverified)
         }
     }
 

@@ -43,6 +43,35 @@ final class OttaiAccountSensorsTests: XCTestCase {
         XCTAssertThrowsError(try OttaiAccountSensors.snapshot(current: .init(body: [:], failure: nil), history: nil))
     }
 
+    func testGlobalHistoryVariantsPreserveCurrentBindingAndDeduplicate() throws {
+        let rows = [["mac": mac], ["mac": "112233445566"], ["mac": "112233445566"], ["mac": "bad"]]
+        let variants: [Any] = [rows, ["rows": rows], ["content": rows], ["data": ["list": rows]], ["items": ["records": rows]]]
+        for value in variants {
+            let history = OttaiAccountSensors.Response(body: ["code": "OK", "result": value], failure: nil)
+            let list = try OttaiAccountSensors.snapshot(current: response(["mac": mac]), history: history)
+            XCTAssertEqual(list.sensors.map(\.mac), [mac, "112233445566"])
+            XCTAssertEqual(list.sensors.map(\.boundToAccount), [true, false])
+        }
+    }
+
+    func testMissingOrNonObjectBindingCannotBeInterpretedAsUnbound() {
+        let bodies: [[String: Any]] = [["code": "OK"], ["data": false], ["data": []], ["result": "invalid"]]
+        for body in bodies {
+            XCTAssertThrowsError(try OttaiAccountSensors.snapshot(current: .init(body: body, failure: nil), history: nil))
+        }
+    }
+
+    func testHistoryRejectsUnknownAmbiguousOrMalformedLists() {
+        let bad: [Any] = [false, "invalid", ["rows": "invalid"], ["items": [], "rows": []],
+                          ["data": ["unexpected": []]], ["content": [["mac": "invalid"]]]]
+        for value in bad {
+            XCTAssertThrowsError(try OttaiAccountSensors.snapshot(current: response(NSNull()), history: response(value)))
+        }
+        XCTAssertThrowsError(try OttaiAccountSensors.snapshot(
+            current: response(NSNull()), history: .init(body: [:], failure: nil)
+        ))
+    }
+
     func testSyaiSuccessCodeIsAccepted() throws {
         let current = OttaiAccountSensors.Response(body: ["code": "SUCCESS", "data": ["mac": mac]], failure: nil)
         XCTAssertEqual(try OttaiAccountSensors.snapshot(current: current, history: nil).sensors.first?.mac, mac)
