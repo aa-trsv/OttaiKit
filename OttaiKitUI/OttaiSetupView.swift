@@ -1,7 +1,9 @@
+import AVFoundation
 import LoopKit
 import LoopKitUI
 import OttaiKit
 import SwiftUI
+import UIKit
 
 final class OttaiSetupViewModel: ObservableObject {
     enum MaterialsState: Equatable {
@@ -38,6 +40,7 @@ final class OttaiSetupViewModel: ObservableObject {
     @Published var materialsState: MaterialsState = .unknown
     @Published var accountSensors: [OttaiAccountSensorInfo] = []
     @Published var showingSensorPicker = false
+    @Published var showingScanner = false
 
     // bluetooth scan
     @Published var isScanning = false
@@ -322,6 +325,18 @@ struct OttaiSetupView: View {
                     viewModel.loadAccountSensors()
                 }
                 .disabled(!viewModel.isSignedIn || viewModel.busyMessage != nil)
+                Button(LocalizedString("Scan QR Code from Box", comment: "Ottai setup: scan the box code")) {
+                    viewModel.showingScanner = true
+                }
+                .sheet(isPresented: $viewModel.showingScanner) {
+                    OttaiScanSheet(
+                        onFound: { id in
+                            viewModel.cloudId = id
+                            viewModel.showingScanner = false
+                        },
+                        onCancel: { viewModel.showingScanner = false }
+                    )
+                }
             }
 
             Section(
@@ -502,5 +517,216 @@ struct OttaiSetupView: View {
         case let .failed(reason):
             return reason
         }
+    }
+}
+
+// MARK: - Sensor box scanning
+
+/// Reads the code printed on the sensor box. QR and Data Matrix carry the GS1 serial;
+/// the text itself is parsed by `OttaiCloudService.sensorIdFromBox`.
+final class OttaiCodeScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    var onText: ((String) -> Void)?
+
+    private let session = AVCaptureSession()
+    private var preview: AVCaptureVideoPreviewLayer?
+    private let sessionQueue = DispatchQueue(label: "ru.artpancreas.OttaiKitUI.scanner")
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        guard let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input) else { return }
+        session.addInput(input)
+        let output = AVCaptureMetadataOutput()
+        guard session.canAddOutput(output) else { return }
+        session.addOutput(output)
+        output.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
+        output.metadataObjectTypes = [.qr, .dataMatrix, .pdf417, .aztec, .code128, .ean13]
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        view.layer.addSublayer(layer)
+        preview = layer
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        preview?.frame = view.bounds
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        let session = self.session
+        sessionQueue.async { if !session.isRunning { session.startRunning() } }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        let session = self.session
+        sessionQueue.async { if session.isRunning { session.stopRunning() } }
+    }
+
+    func metadataOutput(
+        _: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from _: AVCaptureConnection
+    ) {
+        for object in metadataObjects {
+            guard let code = object as? AVMetadataMachineReadableCodeObject,
+                  let text = code.stringValue, !text.isEmpty else { continue }
+            onText?(text)
+            return
+        }
+    }
+}
+
+struct OttaiCodeScannerPreview: UIViewControllerRepresentable {
+    let onText: (String) -> Void
+
+    func makeUIViewController(context _: Context) -> OttaiCodeScannerController {
+        let controller = OttaiCodeScannerController()
+        controller.onText = onText
+        return controller
+    }
+
+    func updateUIViewController(_: OttaiCodeScannerController, context _: Context) {}
+}
+
+/// Sheet over the sensor field: camera, prompt, and whatever the code turned out to be.
+struct OttaiScanSheet: View {
+    let onFound: (String) -> Void
+    let onCancel: () -> Void
+
+    @State private var status = AVCaptureDevice.authorizationStatus(for: .video)
+    @State private var unreadable = false
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if status == .authorized {
+                    OttaiCodeScannerPreview { text in handle(text) }
+                        .ignoresSafeArea(edges: .bottom)
+                }
+                VStack(spacing: 20) {
+                    Spacer()
+                    OttaiBoxHint()
+                    Text(message)
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .foregroundColor(.white)
+                        .padding()
+                        .background(Color.black.opacity(0.65))
+                        .cornerRadius(12)
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 48)
+                }
+            }
+            .navigationTitle(LocalizedString("Sensor QR Code", comment: "Ottai scanner: title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(LocalizedString("Cancel", comment: "Ottai scanner: cancel")) { onCancel() }
+                }
+            }
+        }
+        .onAppear(perform: requestAccess)
+    }
+
+    private var message: String {
+        guard status == .authorized else {
+            return LocalizedString(
+                "Camera access is off. Turn it on for iAPS in the iOS settings.",
+                comment: "Ottai scanner: camera denied"
+            )
+        }
+        if unreadable {
+            return LocalizedString(
+                "This code has no sensor ID. Scan the code printed on the sensor box.",
+                comment: "Ottai scanner: wrong code"
+            )
+        }
+        return LocalizedString(
+            "Point the camera at the QR code on the sensor box",
+            comment: "Ottai scanner: prompt"
+        )
+    }
+
+    private func requestAccess() {
+        guard status == .notDetermined else { return }
+        AVCaptureDevice.requestAccess(for: .video) { granted in
+            DispatchQueue.main.async { status = granted ? .authorized : .denied }
+        }
+    }
+
+    private func handle(_ text: String) {
+        guard let id = OttaiCloudService.sensorIdFromBox(text) else {
+            unreadable = true
+            return
+        }
+        onFound(id)
+    }
+}
+
+/// Schematic of the sensor box: the label and the square code printed on it.
+/// Drawn with shapes so the framework needs no image resources.
+struct OttaiBoxHint: View {
+    private let ink = Color.white.opacity(0.75)
+
+    var body: some View {
+        ZStack {
+            Capsule()
+                .strokeBorder(ink, lineWidth: 1)
+                .frame(width: 224, height: 104)
+            RoundedRectangle(cornerRadius: 4)
+                .strokeBorder(ink, lineWidth: 1)
+                .frame(width: 150, height: 58)
+                .offset(x: 8)
+            VStack(alignment: .leading, spacing: 6) {
+                bar(54)
+                bar(64)
+                bar(38)
+            }
+            .offset(x: -30)
+            code
+                .offset(x: 50)
+            RoundedRectangle(cornerRadius: 7)
+                .strokeBorder(Color.yellow, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                .frame(width: 52, height: 52)
+                .offset(x: 50)
+        }
+        .frame(width: 236, height: 116)
+    }
+
+    private func bar(_ width: CGFloat) -> some View {
+        Capsule().fill(ink).frame(width: width, height: 4)
+    }
+
+    private var code: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color.white.opacity(0.9))
+                .frame(width: 38, height: 38)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    finder
+                    Spacer()
+                    finder
+                }
+                Spacer()
+                HStack(spacing: 0) {
+                    finder
+                    Spacer()
+                    Rectangle().fill(Color.black.opacity(0.8)).frame(width: 4, height: 4)
+                }
+            }
+            .frame(width: 30, height: 30)
+        }
+    }
+
+    private var finder: some View {
+        Rectangle()
+            .fill(Color.black.opacity(0.8))
+            .frame(width: 9, height: 9)
     }
 }
